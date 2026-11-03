@@ -93,11 +93,12 @@ describe("shell renders at rest", () => {
     expect(output).not.toContain("██");
   });
 
-  it("keeps the header on top and the composer on the bottom edge of a short session", () => {
-    const rows = frame({ rows: 30 }).split("\n");
-    expect(rows[0]).toContain("PatchPilot v2.0.0");
-    expect(rows.length).toBe(29);
-    expect(rows.at(-1)).toContain("tab to switch");
+  it("puts the composer directly under a short transcript instead of padding to the bottom edge", () => {
+    const short = frame({ rows: 30 }).split("\n");
+    expect(short[0]).toContain("PatchPilot v2.0.0");
+    expect(short.at(-1)).toContain("tab to switch");
+    expect(frame({ rows: 60 }).split("\n")).toHaveLength(short.length);
+    expect(short.length).toBeLessThan(15);
   });
 
   it("shows every entry of a long transcript", () => {
