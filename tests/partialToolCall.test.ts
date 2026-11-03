@@ -10,8 +10,9 @@ describe("readPartialArguments", () => {
     expect(readPartialArguments('{"path":"a","content":"x\\')).toEqual({ path: "a", body: "x" });
   });
 
-  it("uses new_string for edits", () => {
-    expect(readPartialArguments('{"path":"a.ts","old_string":"a","new_string":"b')).toMatchObject({ body: "b" });
+  it("shows both halves of an edit, and the old text while only it has arrived", () => {
+    expect(readPartialArguments('{"path":"a.ts","old_string":"a\\nb","new_string":"c')).toMatchObject({ body: "- a\n- b\n+ c" });
+    expect(readPartialArguments('{"path":"a.ts","old_string":"const x')).toMatchObject({ body: "- const x" });
   });
 });
 
@@ -24,6 +25,11 @@ describe("readPartialToolCallText", () => {
 
   it("reads the Hermes JSON form", () => {
     expect(readPartialToolCallText('<tool_call>\n{"name": "write", "arguments": {"path": "a.txt", "content": "he')).toEqual({ name: "write", path: "a.txt", body: "he" });
+  });
+
+  it("shows an XML edit before new_string starts", () => {
+    const text = "<tool_call>\n<function=edit>\n<parameter=path>\na.css\n</parameter>\n<parameter=old_string>\n.key {\n  width: 24";
+    expect(readPartialToolCallText(text)).toMatchObject({ name: "edit", path: "a.css", body: "- .key {\n-   width: 24" });
   });
 
   it("ignores ordinary text", () => {

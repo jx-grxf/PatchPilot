@@ -6,14 +6,30 @@
  */
 export type PartialCall = { name?: string; path?: string; body?: string };
 
-/** Fields whose value is the text being written, in order of preference. */
-const bodyFields = ["content", "new_string"];
-
 /** Arguments as streamed JSON: `{"path": "a.ts", "content": "line 1\nline`. */
 export function readPartialArguments(argumentsText: string): PartialCall {
   const path = readPartialJsonString(argumentsText, "path");
-  const body = bodyFields.map((field) => readPartialJsonString(argumentsText, field)).find((value) => value !== undefined);
+  const body = readBody((field) => readPartialJsonString(argumentsText, field));
   return { ...(path !== undefined ? { path } : {}), ...(body !== undefined ? { body } : {}) };
+}
+
+/**
+ * A write shows its content. An edit streams old_string first, often for a
+ * minute, so it shows both halves as -/+ rows instead of nothing until
+ * new_string starts.
+ */
+function readBody(read: (field: string) => string | undefined): string | undefined {
+  const content = read("content");
+  if (content !== undefined) {
+    return content;
+  }
+  const before = read("old_string");
+  const after = read("new_string");
+  if (before === undefined && after === undefined) {
+    return undefined;
+  }
+  const mark = (text: string | undefined, sign: string) => (text === undefined ? [] : text.split("\n").map((row) => `${sign} ${row}`));
+  return [...mark(before, "-"), ...mark(after, "+")].join("\n");
 }
 
 /**
@@ -33,7 +49,7 @@ export function readPartialToolCallText(text: string): PartialCall | null {
     return {
       name: xmlName,
       ...optional("path", readXmlParameter(call, "path")?.trim()),
-      ...optional("body", bodyFields.map((field) => readXmlParameter(call, field)).find((value) => value !== undefined))
+      ...optional("body", readBody((field) => readXmlParameter(call, field)))
     };
   }
 

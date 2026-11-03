@@ -128,7 +128,7 @@ export function Shell(props: ShellProps): React.ReactElement {
               <Text color="white">{symbols.assistant}</Text>
             </Box>
             <Box flexDirection="column" width={width - 4}>
-              <Markdown text={tailLines(streamingText, streamingRows)} width={width - 4} />
+              <Markdown text={tailLines(streamingText.trimEnd(), streamingRows)} width={width - 4} />
             </Box>
           </Box>
         ) : null}
