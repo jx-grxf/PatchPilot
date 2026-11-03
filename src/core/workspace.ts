@@ -95,17 +95,22 @@ const blockedPathNames = new Set([
 
 const findFilesBudget = 20_000;
 
-// Browser data lives in a few fixed places. Matching a bare "safari" or
-// "chrome" segment instead refused `open -a Safari` and any project folder
-// named after a browser.
+// Browser data lives in a few fixed places per platform. Matching a bare
+// "safari" or "chrome" segment instead refused `open -a Safari` and any
+// project folder named after a browser. Backslashes are normalised to "/"
+// before matching, so the Windows patterns use forward slashes.
+const browserProfileDirs = "google\\/chrome[^/]*|chromium|bravesoftware|microsoft[ /]edge[^/]*|arc|firefox|mozilla|vivaldi|opera[^/]*|com\\.operasoftware\\.[^/]+";
 const blockedPathPatterns = [
-  /(^|\/)(cookies|network\/cookies|login data|web data)$/i,
+  /(^|\/)(cookies|network\/cookies|login data|web data|local state|key4\.db|logins\.json|cookies\.sqlite|places\.sqlite)$/i,
   /(^|\/)library\/(safari|cookies|keychains)(\/|$)/i,
   /(^|\/)library\/containers\/com\.apple\.safari(\/|$)/i,
-  /(^|\/)library\/application support\/(google\/chrome|chromium|bravesoftware|microsoft edge|arc|firefox|vivaldi)(\/|$)/i,
+  new RegExp(`(^|/)library/application support/(${browserProfileDirs})(/|$)`, "i"),
+  new RegExp(`(^|/)appdata/(local|roaming)/(${browserProfileDirs}|opera software)(/|$)`, "i"),
   /(^|\/)\.mozilla\/firefox(\/|$)/i,
-  /(^|\/)\.config\/(google-chrome|chromium|bravesoftware|microsoft-edge|vivaldi)(\/|$)/i,
-  /(^|\/)(default|profile \d+|profiles?)\/(cookies|network\/cookies|login data|web data)$/i
+  /(^|\/)\.config\/(google-chrome[^/]*|chromium|bravesoftware|microsoft-edge[^/]*|vivaldi|opera[^/]*)(\/|$)/i,
+  /(^|\/)snap\/(chromium|firefox|brave|opera)(\/|$)/i,
+  /(^|\/)\.var\/app\/(org\.mozilla\.firefox|com\.google\.chrome[^/]*|org\.chromium\.chromium|com\.brave\.browser|com\.microsoft\.edge[^/]*|com\.opera\.opera)(\/|$)/i,
+  /(^|\/)(default|profile \d+|profiles?)\/(cookies|network\/cookies|login data|web data|history)$/i
 ];
 
 export type WorkspaceToolsOptions = {

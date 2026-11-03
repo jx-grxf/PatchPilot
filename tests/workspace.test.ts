@@ -1370,6 +1370,21 @@ describe("WorkspaceTools", () => {
     expect(isSensitivePath("~/Library/Keychains/login.keychain-db")).toBe(true);
   });
 
+  it("blocks browser profiles on Windows, Linux sandboxes and other channels", () => {
+    expect(isSensitivePath("C:\\Users\\x\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Cookies")).toBe(true);
+    expect(isSensitivePath("C:\\Users\\x\\AppData\\Local\\Microsoft\\Edge\\User Data")).toBe(true);
+    expect(isSensitivePath("C:\\Users\\x\\AppData\\Roaming\\Opera Software\\Opera Stable")).toBe(true);
+    expect(isSensitivePath("~/Library/Application Support/Google/Chrome Canary/Default")).toBe(true);
+    expect(isSensitivePath("~/.config/opera/Cookies")).toBe(true);
+    expect(isSensitivePath("~/snap/chromium/common")).toBe(true);
+    expect(isSensitivePath("~/.var/app/org.mozilla.firefox/.mozilla")).toBe(true);
+    expect(isSensitivePath("backup/key4.db")).toBe(true);
+    expect(isSensitivePath("backup/logins.json")).toBe(true);
+    expect(isSensitivePath("Local State")).toBe(true);
+    expect(isSensitivePath("src/history/index.ts")).toBe(false);
+    expect(isSensitivePath("snap/snapcraft.yaml")).toBe(false);
+  });
+
   it("asks before the wider set of dangerous commands in bypass and runs ordinary ones", async () => {
     const prompted: string[] = [];
     const tools = new WorkspaceTools({
