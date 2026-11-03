@@ -87,14 +87,24 @@ const blockedPathNames = new Set([
   "id_ed25519",
   "id_ecdsa",
   "id_dsa",
-  "known_hosts"
+  "known_hosts",
+  ".ssh",
+  ".gnupg",
+  ".aws"
 ]);
 
 const findFilesBudget = 20_000;
 
+// Browser data lives in a few fixed places. Matching a bare "safari" or
+// "chrome" segment instead refused `open -a Safari` and any project folder
+// named after a browser.
 const blockedPathPatterns = [
   /(^|\/)(cookies|network\/cookies|login data|web data)$/i,
-  /(^|\/)(chrome|chromium|brave-browser|brave|microsoft edge|edge|arc|firefox|safari)(\/|$)/i,
+  /(^|\/)library\/(safari|cookies|keychains)(\/|$)/i,
+  /(^|\/)library\/containers\/com\.apple\.safari(\/|$)/i,
+  /(^|\/)library\/application support\/(google\/chrome|chromium|bravesoftware|microsoft edge|arc|firefox|vivaldi)(\/|$)/i,
+  /(^|\/)\.mozilla\/firefox(\/|$)/i,
+  /(^|\/)\.config\/(google-chrome|chromium|bravesoftware|microsoft-edge|vivaldi)(\/|$)/i,
   /(^|\/)(default|profile \d+|profiles?)\/(cookies|network\/cookies|login data|web data)$/i
 ];
 
@@ -3276,7 +3286,8 @@ function validateShellCommand(
   }
 
   let trustedApprovalReason: string | undefined;
-  for (const segment of splitShellCommandSegments(tokens)) {
+  const segments = splitShellCommandSegments(tokens);
+  for (const segment of segments) {
     if (options.trusted) {
       trustedApprovalReason ??= destructiveShellSegmentReason(segment) ?? undefined;
       continue;
@@ -3286,11 +3297,14 @@ function validateShellCommand(
       return { error: segmentError };
     }
   }
+  if (options.trusted) {
+    trustedApprovalReason ??= pipedDownloadReason(segments) ?? undefined;
+  }
 
   for (const token of tokens.filter((value) => !shellOperatorTokens.has(value))) {
     const normalizedToken = stripQuotes(token);
     if (isSensitivePath(normalizedToken)) {
-      return { error: "sensitive path arguments are blocked." };
+      return { error: sensitivePathMessage(normalizedToken) };
     }
 
     if (options.trusted) {
@@ -3320,18 +3334,134 @@ function validateShellCommand(
   };
 }
 
-/** In bypass these still stop for a prompt: they destroy work or publish it. */
-function destructiveShellSegmentReason(tokens: string[]): string | null {
-  const executable = stripQuotes(tokens[0] ?? "").toLowerCase();
+function sensitivePathMessage(token: string): string {
+  return `sensitive path "${token}" is blocked: it holds secrets or browser data and stays off-limits even in bypass. Do not retry it; tell the user what you needed it for.`;
+}
+
+const commandWrapperValueFlags: Record<string, Set<string>> = {
+  env: new Set(["-u", "--unset", "-C", "--chdir", "-S", "--split-string"]),
+  nice: new Set(["-n", "--adjustment"]),
+  nohup: new Set(),
+  time: new Set(),
+  command: new Set(),
+  exec: new Set(),
+  xargs: new Set(["-n", "-I", "-i", "-L", "-l", "-P", "-s", "-E", "-e", "-d", "-a", "-R", "-S", "-J"])
+};
+
+/** `env X=1 xargs -n 1 rm -rf` is still `rm -rf`: peel the launchers off first. */
+function unwrapShellCommand(tokens: string[]): string[] {
+  let index = 0;
+  while (index < tokens.length) {
+    const token = stripQuotes(tokens[index] ?? "");
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(token)) {
+      index += 1;
+      continue;
+    }
+    const valueFlags = commandWrapperValueFlags[path.basename(token).toLowerCase()];
+    if (!valueFlags) {
+      break;
+    }
+    index += 1;
+    while (index < tokens.length) {
+      const flag = stripQuotes(tokens[index] ?? "");
+      if (!flag.startsWith("-") && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(flag)) {
+        break;
+      }
+      index += valueFlags.has(flag) ? 2 : 1;
+    }
+  }
+  return tokens.slice(index);
+}
+
+const diskutilDestructive = new Set(["erasedisk", "erasevolume", "reformat", "partitiondisk", "zerodisk", "randomdisk", "secureerase", "apfs"]);
+const publishCommands: Record<string, Set<string>> = {
+  npm: new Set(["publish", "unpublish", "dist-tag", "deprecate"]),
+  pnpm: new Set(["publish"]),
+  yarn: new Set(["publish", "npm"]),
+  bun: new Set(["publish"]),
+  cargo: new Set(["publish", "yank"]),
+  gem: new Set(["push", "yank"]),
+  twine: new Set(["upload"]),
+  docker: new Set(["push"])
+};
+
+/**
+ * In bypass these still stop for a prompt: they destroy work, need root, or
+ * publish something. Everything else runs without asking.
+ */
+function destructiveShellSegmentReason(segment: string[]): string | null {
+  const tokens = unwrapShellCommand(segment);
+  const executable = path.basename(stripQuotes(tokens[0] ?? "")).toLowerCase();
+  const args = tokens.slice(1).map(stripQuotes);
   const subcommand = findCommandSubcommand(executable, tokens.slice(1));
-  if (["rm", "rmdir"].includes(executable) && tokens.some((token) => /^-.*[fRr]/.test(stripQuotes(token)))) {
+  const shortFlag = (letters: RegExp) => args.some((arg) => /^-[^-]/.test(arg) && letters.test(arg.slice(1)));
+  const longFlag = (...names: string[]) => args.some((arg) => names.includes(arg));
+
+  if (["sudo", "doas", "su"].includes(executable)) {
+    return `${executable} (root privileges)`;
+  }
+  if (["rm", "rmdir"].includes(executable) && (shortFlag(/[fRr]/) || longFlag("--recursive", "--force"))) {
     return `recursive or forced ${executable}`;
   }
-  if (executable === "git" && subcommand && ["clean", "reset", "push"].includes(subcommand)) {
-    return `git ${subcommand}`;
+  if (["shred", "srm", "truncate", "dd", "fdisk", "shutdown", "reboot", "halt", "killall", "pkill"].includes(executable)) {
+    return executable;
   }
-  if (executable === "npm" && subcommand && ["publish", "unpublish", "dist-tag"].includes(subcommand)) {
-    return `npm ${subcommand}`;
+  if (/^(mkfs|newfs)/.test(executable)) {
+    return executable;
+  }
+  if (executable === "diskutil" && subcommand && diskutilDestructive.has(subcommand)) {
+    return `diskutil ${subcommand}`;
+  }
+  if (executable === "find" && (longFlag("-delete") || args.some((arg, i) => ["-exec", "-execdir", "-ok"].includes(arg) && /^(rm|rmdir|shred)$/.test(path.basename(args[i + 1] ?? ""))))) {
+    return "find that deletes files";
+  }
+  if (["chmod", "chown", "chgrp"].includes(executable) && (shortFlag(/R/) || longFlag("--recursive"))) {
+    return `recursive ${executable}`;
+  }
+  if (executable === "crontab" && shortFlag(/r/)) {
+    return "crontab -r";
+  }
+  if (executable === "launchctl" && subcommand && ["unload", "bootout", "remove", "disable"].includes(subcommand)) {
+    return `launchctl ${subcommand}`;
+  }
+  if (executable === "security" && subcommand && /^(dump-keychain|export|find-(generic|internet)-password|delete-)/.test(subcommand)) {
+    return `security ${subcommand}`;
+  }
+  if (executable === "git" && subcommand) {
+    if (["clean", "reset", "push", "restore", "filter-branch", "filter-repo"].includes(subcommand)) {
+      return `git ${subcommand}`;
+    }
+    const afterSubcommand = args.slice(args.indexOf(subcommand) + 1);
+    if (subcommand === "checkout" && afterSubcommand.some((arg) => arg === "--" || arg === "." || arg === "-f" || arg === "--force")) {
+      return "git checkout that discards changes";
+    }
+    if (subcommand === "branch" && afterSubcommand.some((arg) => arg === "-D" || arg === "--force" || arg === "-f")) {
+      return "git branch force-delete";
+    }
+    if (subcommand === "stash" && ["drop", "clear"].includes(afterSubcommand[0] ?? "")) {
+      return `git stash ${afterSubcommand[0]}`;
+    }
+  }
+  if (executable === "gh" && subcommand) {
+    const action = args[args.indexOf(subcommand) + 1] ?? "";
+    if ((subcommand === "repo" && ["delete", "archive", "edit"].includes(action)) || (subcommand === "release" && ["create", "delete", "edit", "upload"].includes(action)) || (subcommand === "pr" && action === "merge")) {
+      return `gh ${subcommand} ${action}`;
+    }
+  }
+  if (subcommand && publishCommands[executable]?.has(subcommand)) {
+    return `${executable} ${subcommand}`;
+  }
+  return null;
+}
+
+const shellInterpreters = new Set(["sh", "bash", "zsh", "fish", "dash", "ksh", "python", "python3", "node", "ruby", "perl"]);
+
+/** `curl … | sh` runs code nobody has read. */
+function pipedDownloadReason(segments: string[][]): string | null {
+  const executables = segments.map((segment) => path.basename(stripQuotes(unwrapShellCommand(segment)[0] ?? "")).toLowerCase());
+  const download = executables.findIndex((executable) => executable === "curl" || executable === "wget");
+  if (download >= 0 && executables.slice(download + 1).some((executable) => shellInterpreters.has(executable) || executable === "sudo")) {
+    return "piping a download into a shell";
   }
   return null;
 }
@@ -3388,7 +3518,7 @@ function validatePackageScriptCommand(command: string, workspaceRoot: string): s
   for (const token of tokens.filter((value) => value !== "|" && value !== "&&" && value !== "||")) {
     const normalizedToken = stripQuotes(token);
     if (isSensitivePath(normalizedToken)) {
-      return "sensitive path arguments are blocked.";
+      return sensitivePathMessage(normalizedToken);
     }
 
     if (/(^|[\\/])\.\.([\\/]|$)/.test(normalizedToken)) {
