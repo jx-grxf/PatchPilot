@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import "./reactMode.js";
 import path from "node:path";
 import { readFileSync } from "node:fs";
 import { render } from "ink";
