@@ -16,6 +16,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -43,10 +44,6 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: Audit production dependencies
+      - name: Audit all dependencies
         if: matrix.node-version == 24
         run: npm audit --audit-level=high
-
-      - name: Verify package contents
-        if: matrix.node-version == 24
-        run: npm pack --dry-run

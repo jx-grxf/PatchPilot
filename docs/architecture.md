@@ -78,6 +78,38 @@ Children receive a fresh context, cannot run shell commands, cannot spawn grandc
 
 Workspace session data lives under `.patchpilot/` and is excluded from release artifacts. Session events are append-only JSONL. A global index under `~/.patchpilot/` supports cross-workspace session listing, while user settings are stored in `~/.patchpilot/.env`.
 
+## Constraints that are easy to break
+
+**Conversation and prompt cache**
+
+- There is one `ChatMessage[]` per session, and every run extends it. Tool calls stay in it as `assistant.toolCalls` and native results as `role: "tool"` messages matched by id. Do not flatten them into text: models copy their own history and start describing calls instead of making them.
+- A stopped run can leave calls without results, which most chat templates reject. `sealDanglingToolCalls` fills them in.
+- The system prompt is the cached prefix. Per-turn context goes on the user message through `withTurnContext`. Any rewrite of earlier messages makes a local runtime read the prompt again, so tool output is pruned only from 70 % of the window and older turns are summarised from 85 %.
+- A turn ends when the model answers without a tool call. The step limit is only a safety cap.
+
+**Repair ladder (`toolRepair.ts`)**
+
+Each step catches what the one before it missed:
+
+- L1: grammar-constrained decoding, in the provider clients.
+- L0: a correct call the serving layer left as a string in `content`.
+- L2: a call printed in a code fence.
+- L3: alias names, synonym arguments, and nearly valid JSON.
+- L4: failures returned as tool results that name the valid next action.
+- L5: an identical failing call is refused.
+- L6: the model is prompted again when it asks for permission it already has.
+
+**Runtimes**
+
+- Ollama drops the oldest tokens silently when the window is full, starting with the system prompt. That is why `num_ctx` is always sent, 32k by default.
+- `repeat_penalty` is sent as 1.0. Ollama's 1.1 punishes the braces, quotes, and field names a tool call has to repeat.
+- Chat requests use `postToModel` (`node:http`), not `fetch`, which drops a response after 300 s without a byte. Local servers can be silent for longer while they read a prompt or parse a large tool call.
+
+**Terminal UI**
+
+- History renders through Ink's `<Static>`, which prints each entry once and by index. An entry must be complete before it is appended, and `lines` is never trimmed.
+- Panels such as onboarding and the model picker render inside the live region. Replacing `<Shell>` as the root remounts `<Static>` and prints the transcript again.
+
 ## Release flow
 
 A signed `v*` tag triggers `.github/workflows/release.yml`. The workflow verifies tag/package version alignment and release notes, installs from the lockfile, runs tests and the build, audits production dependencies and npm signatures, packs the CLI, publishes `@jx-grxf/patchpilot`, and creates the GitHub Release with the tarball.
