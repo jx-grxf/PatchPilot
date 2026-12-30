@@ -20,6 +20,7 @@ jobs:
   package-security:
     name: Package security
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - name: Checkout

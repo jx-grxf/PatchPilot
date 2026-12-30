@@ -5,10 +5,13 @@ on:
     types: [published, edited, deleted]
   workflow_dispatch:
 
+permissions: {}
+
 jobs:
   refresh-website:
     name: Trigger johannesgrof.me rebuild
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Trigger Vercel deploy hook
         env:

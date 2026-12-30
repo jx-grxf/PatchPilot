@@ -11,6 +11,15 @@ updates:
     commit-message:
       prefix: chore
       include: scope
+    groups:
+      # The audit covers the whole tree, so separate PRs for two advisories
+      # would each stay red on the other one.
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
+      npm-minor-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
 
   - package-ecosystem: github-actions
     directory: /
