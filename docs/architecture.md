@@ -1,6 +1,6 @@
 # Architecture
 
-PatchPilot is a Node.js 22+ TypeScript ESM application. `src/cli.tsx` owns command-line parsing and launches the Ink UI. The runtime is split into a local-model layer, an agent loop, bounded workspace tools, persistent context/session stores, and one Ink shell that writes the transcript to the terminal's scrollback.
+PatchPilot is a Node.js 22+ TypeScript ESM application. `src/cli.ts` sets `NODE_ENV` and loads `src/main.tsx`, which owns command-line parsing and launches the Ink UI. The runtime is split into a local-model layer, an agent loop, bounded workspace tools, persistent context/session stores, and one Ink shell that writes the transcript to the terminal's scrollback.
 
 ## Runtime flow
 

@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 import path from "node:path";
 import { readFileSync } from "node:fs";
 import { render } from "ink";

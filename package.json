@@ -30,7 +30,7 @@
   "homepage": "https://johannesgrof.me/projects/patchpilot/",
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
-    "dev": "tsx src/cli.tsx",
+    "dev": "tsx src/cli.ts",
     "build": "npm run clean && tsc",
     "postbuild": "node -e \"require('node:fs').chmodSync('dist/cli.js', 0o755)\"",
     "prepack": "npm run build",

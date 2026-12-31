@@ -23,7 +23,7 @@ import type { StreamProgress } from "../transcriptEvents.js";
 import { clipboardImageHint } from "../../core/clipboard.js";
 import { resolveLocalOpenAIBaseUrl } from "../../core/localOpenAI.js";
 import { Markdown } from "../components/Markdown.js";
-import { estimateTranscriptRows, FlowShell } from "./FlowShell.js";
+import { FlowShell } from "./FlowShell.js";
 import { readGitBranch } from "../gitBranch.js";
 import { symbols } from "./theme.js";
 import { motionEnabled, pressureColor, sparkline, trackedBar } from "../motion.js";
@@ -114,25 +114,21 @@ export function Shell(props: ShellProps): React.ReactElement {
   // The streamed answer can outgrow the screen long before it is complete;
   // only its tail is shown live, the full text lands in scrollback at the end.
   const streamingRows = Math.max(3, props.rows - 12 - (todos.length > 0 ? Math.min(todos.length, 7) + 2 : 0) - listRows - treeRows);
-  // The composer stays on the bottom edge while the window is not full yet. The live region claims the rest of the window and stacks its
-  // content at the bottom; a minimum height rather than a measured spacer, so
-  // a growing run line can never push the frame past the window for a frame.
-  const liveMinRows = Math.max(0, props.rows - estimateTranscriptRows(props.lines, width, !viewed) - 1);
-
   return (
     <>
       {/* Static must be the first child and outside any height-bounded box. */}
       <FlowShell lines={props.lines} transcriptEpoch={props.transcriptEpoch} view={viewed?.id ?? null} columns={width} banner={banner} />
-      {/* The live region follows the transcript and fills the rest of the
-          window, so the composer sits on the bottom edge (see liveMinRows). */}
-      <Box flexDirection="column" minHeight={liveMinRows} justifyContent="flex-end">
+      {/* The live region sits directly under the last entry. Padding it to the
+          bottom edge left blank rows between the transcript and the live
+          answer, and in scrollback once the answer was printed. */}
+      <Box flexDirection="column">
         {streamingText ? (
           <Box marginTop={1}>
             <Box width={2} flexShrink={0}>
               <Text color="white">{symbols.assistant}</Text>
             </Box>
             <Box flexDirection="column" width={width - 4}>
-              <Markdown text={tailLines(streamingText, streamingRows)} width={width - 4} />
+              <Markdown text={tailLines(streamingText.trimEnd(), streamingRows)} width={width - 4} />
             </Box>
           </Box>
         ) : null}
